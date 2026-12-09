@@ -1,7 +1,7 @@
 +++
 title = "Quand arrêter d'inséminer une vache laitière"
 date = 2026-10-28
-lastmod = 2026-10-28
+lastmod = 2026-12-08
 draft = false
 weight = 7
 summary = "Arrêter d'inséminer une vache laitière : seuil de production par rang de lactation, même stade, même jour, délai de 300 jours, sans plafond d'IA."
@@ -21,7 +21,7 @@ même jour**, tombe sous un seuil ; et plus aucune vache n'est inséminée aprè
 300 jours de lactation. Le calcul se fait à partir des données du robot de
 traite, avec l'[outil en ligne](/elevage/outil-reinsemination/).
 
-*Dernière mise à jour : 28 octobre 2026.*
+*Dernière mise à jour : 8 décembre 2026.*
 
 ## 1. La règle
 
@@ -31,8 +31,8 @@ traite, avec l'[outil en ligne](/elevage/outil-reinsemination/).
 | Rang 2 | la courbe des vaches de rang 2, même stade, même jour | **80 %** |
 | Rang 3 et plus | la courbe des vaches de rang 3 et plus, même stade, même jour | **80 %** |
 
-Sous son seuil, une vache n'est plus inséminée, une fois écartée une cause
-passagère (§ 4). Deux règles complètent le tableau :
+Sous son seuil, une vache n'est plus inséminée, sans attendre la fin d'un
+problème passager (§ 4). Deux règles complètent le tableau :
 
 - **plus d'insémination après 300 jours de lactation**, quelle que soit la
   production ;
@@ -85,21 +85,23 @@ transition ; après, des vaches qui devraient être taries.
   nouvelle insémination, et une vache inséminée qui revient en chaleur n'est
   pas reprise.
 
-## 4. Sous le seuil : écarter d'abord une cause passagère
+## 4. Sous le seuil : ne plus inséminer, sans attendre
 
-Une vache sous le seuil n'est pas forcément une vache faible. Avant de
-décider, on regarde ses 14 derniers jours :
+Une vache sous le seuil passe en « ne plus inséminer » dans le logiciel du
+robot. La règle dit où regarder ; la décision reste celle de l'éleveur.
 
-| Ce qu'on vérifie | Signe d'une cause passagère |
-|---|---|
-| Traites par jour | moins de 2 |
-| Indication de cellules du robot | au-dessus de 300 000 |
-| Mammite, boiterie | récente, notée dans le carnet sanitaire |
+On pourrait vouloir attendre qu'un problème passager soit levé : moins de
+deux traites par jour, des cellules au-dessus de 300 000, une mammite ou une
+boiterie récente. **La règle n'attend pas**, pour deux raisons :
 
-S'il y a une cause passagère, on attend qu'elle soit levée et on refait le
-calcul. Sinon, la vache passe en « ne plus inséminer » dans le logiciel du
-robot. C'est une décision de l'éleveur : la règle dit où regarder, elle ne
-décide pas à sa place.
+- la position est une **moyenne sur toute la lactation en cours** : une
+  mauvaise semaine la déplace peu, et une vache qui reste sous le seuil
+  l'est sur la durée ;
+- un problème qui revient (traites espacées, cellules, membres) est lui-même
+  un motif de réforme. L'excuser, c'est garder les vaches à problème.
+
+L'outil affiche malgré tout les 14 derniers jours de chaque vache (lait,
+traites, cellules) : ils aident à préparer la réforme, pas à la repousser.
 
 Les autres critères restent des **vetos séparés**, décidés vache par vache :
 un problème de reproduction (métrite, kystes) traité selon le protocole
@@ -181,9 +183,9 @@ simulation a dû supposer.
 
 La position d'une vache se calcule sur **sa lactation en cours**, et les
 courbes de chaque rang sur tout le troupeau. Il faut donc un export qui
-couvre **au moins 6 mois**, idéalement depuis le début de l'année : la copie
-enrichie du rapport de production journalière par vache de Lely Horizon,
-décrite dans [Créer un rapport de production journalière par vache dans Lely
+couvre **au moins 6 mois**, idéalement depuis le début de l'année : le
+rapport de production journalière par vache de Lely Horizon (ou de T4C), une
+ligne par vache et par jour, décrit dans [Créer un rapport de production journalière par vache dans Lely
 Horizon](/elevage/rapport-production-journaliere-lely-horizon/). Un export de
 quelques jours, suffisant pour les [vaches à
 pousser](/elevage/quelles-vaches-pousser-au-robot/), ne l'est pas ici.
@@ -194,6 +196,10 @@ Deux précautions :
   disparaître des exports suivants, et avec eux une partie des courbes ;
 - **écarter les jours perturbés** (panne du robot, coupure de courant) : ils
   déplacent la courbe du jour pour tout le troupeau.
+
+Une vache absente du robot les derniers jours (panne, tarissement, sortie)
+reste classée, avec une mention, tant qu'elle n'a pas plus de 7 jours sans
+donnée : à vérifier avant de décider pour elle.
 
 L'[outil en ligne](/elevage/outil-reinsemination/) fait le calcul dans le
 navigateur, sans envoyer les données, et sort la liste des vaches qui
@@ -207,6 +213,6 @@ appellent une décision.
   moyenne de la lactation en cours.
 - **Plus d'insémination après 300 jours** de lactation, **sans plafond** du
   nombre d'IA.
-- Pas de décision avant 60 jours de lactation ; sous le seuil, écarter
-  d'abord une cause passagère.
+- Pas de décision avant 60 jours de lactation ; sous le seuil, on n'attend
+  pas la fin d'un problème passager.
 - Les seuils se vérifient par les **génisses vendues** chaque année.

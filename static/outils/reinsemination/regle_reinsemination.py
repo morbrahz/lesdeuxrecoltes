@@ -8,28 +8,34 @@ local, sans rien installer d'autre que Python :
 
     python regle_reinsemination.py export.csv [AAAA-MM-JJ] [jours exclus séparés par des virgules]
 
-Export attendu (Lely Horizon) : la copie enrichie du rapport « Production
-journalière par vache », sur au moins 6 mois. Colonnes lues : N° d'animal,
-Date de production, Production journalière, Etat reprod., Jours de lactation,
-N° de Lactation ; Nbre de traites et Indication Cellules si elles sont
-présentes (alertes de cause passagère).
+Export attendu (Lely Horizon ou T4C) : le rapport « Production journalière
+par vache », une ligne par vache et par jour, sur au moins 6 mois. Colonnes
+lues : N° d'animal, Date de production, Production journalière, Etat reprod.,
+Jours de lactation, N° de Lactation ; Nbre de traites et Indication Cellules
+si elles sont présentes (affichées pour les 14 derniers jours, sans effet sur
+le classement).
 
 Règle :
   - la position d'une vache est sa production rapportée à la courbe de son
     rang (primipares, rangs 2, rangs 3 et plus), au même stade de lactation et
     à la même date, moyennée sur sa lactation en cours (7 à 305 jours) ;
   - sous 90 % de la courbe pour une primipare, 80 % pour une vache de rang 2
-    ou plus : ne plus inséminer, après avoir écarté une cause passagère ;
+    ou plus : ne plus inséminer, sans attendre la fin d'une cause passagère
+    (traites, cellules, mammite ou boiterie récente ne font pas attendre) ;
   - plus d'insémination après 300 jours de lactation, sans nombre maximum
     d'inséminations ;
   - pas de décision avant 60 jours de lactation ni avec moins de 30 jours de
     données dans la lactation ;
   - les vaches gestantes et celles déjà marquées « ne pas inséminer » ne sont
-    pas classées.
+    pas classées ; tout autre statut (dont « Non gestante » et statut vide)
+    l'est ;
+  - une vache absente du robot le dernier jour reste classée (jours de
+    lactation ramenés au dernier jour, mention), sauf au-delà de 7 jours sans
+    donnée : elle est alors tenue pour sortie ou tarie.
 
 Calcul : régression du logarithme du lait sur une courbe de lactation par
 rang (B-spline cubique, 5 degrés de liberté, interaction avec le rang) et un
-effet par jour (saison, ration, robot), estimée par moindres carrés après
+effet par jour (saison, ration, autre cause commune), estimée par moindres carrés après
 retrait des moyennes journalières ; la position d'une vache est
 l'exponentielle de la moyenne de ses résidus. Rapports entre rangs : même
 modèle avec une courbe commune (6 degrés de liberté) et un décalage par rang,
@@ -51,8 +57,6 @@ PARAMETRES = {
     "jours_min": 30,           # jours de données exigés dans la lactation en cours
     "jel_max_ia": 300,         # plus d'insémination après ; pas de plafond du nombre d'IA
     "marge_limite": 0.02,      # « à la limite » : moins de 2 points au-dessus du seuil
-    "traites_min": 2.0,        # alerte si moins de traites par jour (14 derniers jours)
-    "cellules_max": 300,       # alerte si une indication dépasse (milliers/ml, 14 derniers jours)
     "ancrage": None,           # 'AAAA-MM-JJ' : dernier jour complet ; sinon détecté
     "exclus": [],              # jours perturbés à écarter ('AAAA-MM-JJ')
 }
@@ -60,7 +64,8 @@ JOURS_FENETRE_CONSEILLES = 180
 LACTATIONS_MIN_PAR_RANG = 3
 RANGS = ("P1", "R2", "R3+")
 STATUTS_EXCLUS = {"gestante", "ne pas inseminer"}
-STATUTS_CONNUS = {"a inseminer", "chaleur ouverte", "inseminee", "gestante", "ne pas inseminer"}
+STATUTS_CONNUS = {"a inseminer", "chaleur ouverte", "inseminee", "non gestante", "gestante", "ne pas inseminer"}
+ABSENCE_MAX = 7            # jours sans donnée au-delà desquels une vache est tenue pour sortie ou tarie
 
 
 class ErreurExport(Exception):
@@ -398,23 +403,34 @@ def calculer(textes, parametres=None):
         s[0] += r["res"]
         s[1] += 1
     fin_m = max(r["date"] for r in m)
+    # 14 derniers jours, toutes les vaches, y compris au-delà de 305 jours de lactation
     recents = {}
-    for r in m:
-        if r["date"] > fin_m - timedelta(days=14):
+    for r in rows:
+        if r["date"] > jour_fin - timedelta(days=14):
             t = recents.setdefault(r["v"], {"lait": [], "traites": [], "cel": []})
-            t["lait"].append(r["lait"])
+            if r["lait"] is not None:
+                t["lait"].append(r["lait"])
             if r["traites"] is not None:
                 t["traites"].append(r["traites"])
             if r["cel"] is not None:
                 t["cel"].append(r["cel"])
 
-    vaches, inconnus = [], []
+    # dernier jour de donnée de chaque vache ; absente depuis plus de ABSENCE_MAX jours : sortie ou tarie
+    derniers = {}
     for r in rows:
-        if r["date"] != jour_fin:
+        if r["v"] not in derniers or r["date"] > derniers[r["v"]]["date"]:
+            derniers[r["v"]] = r
+    vaches, inconnus, absentes = [], [], []
+    for r in derniers.values():
+        if r["date"] < jour_fin - timedelta(days=ABSENCE_MAX):
             continue
         rang = _rang(r["lac"])
         statut = r["repro"]
         sn = _norm(statut)
+        absente = r["date"] < jour_fin
+        jel = r["jel"] + (jour_fin - r["date"]).days
+        if absente and sn not in STATUTS_EXCLUS:         # gestante tarie : pas d'alerte
+            absentes.append({"vache": r["v"], "derniere_donnee": r["date"].isoformat()})
         if sn not in STATUTS_CONNUS:
             inconnus.append({"vache": r["v"], "statut": statut or "vide"})
         s = pos.get((r["v"], r["lac"]))
@@ -427,24 +443,20 @@ def calculer(textes, parametres=None):
         seuil = seuils[rang]
         if sn in STATUTS_EXCLUS:
             verdict = "non_classee"
-        elif r["jel"] > p["jel_max_ia"]:
+        elif jel > p["jel_max_ia"]:
             verdict = "delai_depasse"
-        elif r["jel"] < p["jel_min_decision"] or x is None or n < p["jours_min"]:
+        elif jel < p["jel_min_decision"] or x is None or n < p["jours_min"]:
             verdict = "trop_tot"
         elif x >= seuil + p["marge_limite"]:
             verdict = "continuer"
         elif x >= seuil:
             verdict = "limite"
         else:
-            verdict = "sous_seuil"
-        alerte = []
-        if traites14 is not None and traites14 < p["traites_min"]:
-            alerte.append("traites")
-        if cel14 is not None and cel14 > p["cellules_max"]:
-            alerte.append("cellules")
-        vaches.append({"vache": r["v"], "rang": rang, "lactation": r["lac"], "jel": r["jel"], "statut": statut,
+            verdict = "sous_seuil"                      # aucune cause passagère ne fait attendre
+        vaches.append({"vache": r["v"], "rang": rang, "lactation": r["lac"], "jel": jel, "statut": statut,
                        "position": x, "seuil": seuil, "jours": n, "lait14": lait14, "traites14": traites14,
-                       "cel_max14": cel14, "verdict": verdict, "alertes": alerte})
+                       "cel_max14": cel14, "verdict": verdict,
+                       "derniere_donnee": r["date"].isoformat() if absente else None})
 
     ordre = {"sous_seuil": 0, "delai_depasse": 1, "limite": 2, "trop_tot": 3, "continuer": 4, "non_classee": 5}
     vaches.sort(key=lambda v: (ordre[v["verdict"]], v["position"] if v["position"] is not None else 9))
@@ -465,6 +477,7 @@ def calculer(textes, parametres=None):
         "colonnes_absentes": sorted(COLONNES[k][0] for k in sans),
         "rapports": rapports,
         "inconnus": inconnus,
+        "absentes": absentes,
         "vaches": vaches,
         "parametres": {k: (v if not isinstance(v, date) else v.isoformat()) for k, v in p.items()},
     }
@@ -480,7 +493,7 @@ def calculer_json(textes_json, parametres_json="{}"):
 
 # ---------- usage en local ----------
 
-LIBELLES = {"sous_seuil": "SOUS LE SEUIL : vérifier une cause passagère", "delai_depasse": "DÉLAI DÉPASSÉ : pas de nouvelle IA",
+LIBELLES = {"sous_seuil": "SOUS LE SEUIL : ne plus inséminer", "delai_depasse": "DÉLAI DÉPASSÉ (> 300 JEL) : pas de nouvelle IA",
             "limite": "continuer — À LA LIMITE", "trop_tot": "trop tôt", "continuer": "continuer", "non_classee": ""}
 
 if __name__ == "__main__":
@@ -504,6 +517,9 @@ if __name__ == "__main__":
         print(r["note_ancrage"])
     for k, v in r["rapports"].items():
         print(f"  {k} / R3+ : {v['rapport']:.2f} (IC95 {v['bas']:.2f}–{v['haut']:.2f})")
+    if r["absentes"]:
+        print(f"ATTENTION absentes du robot le {r['ancrage']} (JEL extrapolé ; vérifier panne, tarissement ou sortie) : "
+              + ", ".join(f"{a['vache']} (dernière donnée {a['derniere_donnee']})" for a in r["absentes"]))
     if r["inconnus"]:
         print("ATTENTION statut inconnu (traité comme vide) :", ", ".join(f"{i['vache']} « {i['statut']} »" for i in r["inconnus"]))
     f2 = lambda v, n=2: "–" if v is None else f"{v:.{n}f}"
@@ -512,4 +528,5 @@ if __name__ == "__main__":
             continue
         print(f"{v['vache']:>8} {v['rang']:>4} {v['jel']:>4} {v['statut'][:16]:<16} {f2(v['position'])} {v['seuil']:.2f} "
               f"{v['jours']:>4} {f2(v['lait14'], 1):>5} {f2(v['traites14'], 1):>4} {f2(v['cel_max14'], 0):>5}  "
-              f"{LIBELLES[v['verdict']]}  {' '.join(v['alertes'])}")
+              f"{LIBELLES[v['verdict']]}"
+              + (" si retour" if v["verdict"] == "delai_depasse" and _norm(v["statut"]) == "inseminee" else ""))

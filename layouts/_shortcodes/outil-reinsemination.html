@@ -2,14 +2,19 @@
      Le calcul est fait par static/outils/reinsemination/regle_reinsemination.py,
      exécuté dans le navigateur par Pyodide (static/outils/pyodide/, hébergé
      sur le site : aucune requête vers un tiers). Les fichiers déposés ne
-     quittent pas l'ordinateur du visiteur. */}}
+     quittent pas l'ordinateur du visiteur. Export d'exemple fictif :
+     static/outils/reinsemination/exemple-production-journaliere.csv. */}}
 <div id="rei" class="rei">
   <label class="rei-fichier">
     <span class="rei-num">1</span>
-    <span class="rei-lib"><strong>Production journalière par vache</strong> (copie enrichie)<br><small>au moins 6 mois · plusieurs fichiers acceptés, ils sont fusionnés</small></span>
+    <span class="rei-lib"><strong>Production journalière par vache</strong> (Horizon ou T4C)<br><small>au moins 6 mois · plusieurs fichiers acceptés, ils sont fusionnés</small></span>
     <input type="file" accept=".csv,text/csv" multiple>
     <span class="rei-nom">Choisir le ou les fichiers…</span>
   </label>
+
+  <p class="rei-exemple">Pas d'export sous la main ?
+    <button type="button" class="rei-bouton second rei-petit" id="rei-demo">Essayer avec l'exemple fictif</button>
+    <a href="{{ "outils/reinsemination/exemple-production-journaliere.csv" | relURL }}" download>télécharger l'exemple (CSV)</a></p>
 
   <details class="rei-reglages">
     <summary>Réglages</summary>
@@ -61,6 +66,8 @@
 .rei-exclus legend { font-size: .9em; padding: 0 .3rem; }
 .rei-exclu { display: flex; align-items: center; gap: .4rem; margin: .4rem 0; }
 .rei-exclu button { border: none; background: none; color: var(--secondary); cursor: pointer; font-size: 1.2rem; line-height: 1; padding: .2rem .4rem; }
+.rei-exemple { font-size: .9em; color: var(--secondary); margin: .8rem 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; }
+.rei-exemple .rei-petit { margin-top: 0; }
 .rei-note { font-size: .85em; color: var(--secondary); margin-top: .6rem; }
 #rei-go, .rei-bouton { padding: .55rem 1.2rem; border-radius: var(--radius); border: 1px solid var(--primary);
   background: var(--primary); color: var(--theme); font: inherit; cursor: pointer; }
@@ -101,6 +108,7 @@
 (function () {
   const INDEX = "{{ "outils/pyodide/" | relURL }}";
   const MOTEUR = "{{ "outils/reinsemination/regle_reinsemination.py" | relURL }}";
+  const EXEMPLE = "{{ "outils/reinsemination/exemple-production-journaliere.csv" | relURL }}";
   const zone = document.querySelector("#rei .rei-fichier");
   const input = zone.querySelector("input");
   const etat = document.getElementById("rei-etat");
@@ -143,6 +151,21 @@
     charger();
   });
 
+  document.getElementById("rei-demo").addEventListener("click", async () => {
+    try {
+      dire("Chargement de l'exemple fictif…");
+      const texte = await (await fetch(EXEMPLE)).text();
+      textes = [["exemple fictif", texte]];
+      input.value = "";
+      zone.querySelector(".rei-nom").textContent = "Exemple fictif : troupeau imaginaire de 48 vaches, janvier à juin 2026";
+      zone.classList.add("ok");
+      bouton.disabled = false;
+      window.ldrEvenement && window.ldrEvenement("outil-reinsemination-exemple");
+      dire("Exemple chargé. Cliquez sur Calculer.");
+      charger();
+    } catch (e) { dire("L'exemple n'a pas pu être chargé.", true); }
+  });
+
   const listeExclus = document.getElementById("rei-exclus-liste");
   function ajouterExclu(v) {
     const d = document.createElement("div");
@@ -172,9 +195,7 @@
 
   function lecture(v, r) {
     const p = r.parametres;
-    if (v.verdict === "sous_seuil") return v.alertes.length
-      ? "Cause passagère possible (" + v.alertes.map(a => a === "traites" ? "moins de 2 traites par jour" : "cellules au-dessus de 300 000").join(", ") + " sur 14 jours) : attendre qu'elle soit levée, puis recalculer."
-      : "Aucune cause passagère visible dans l'export. Après avoir écarté une mammite ou une boiterie récente : ne plus inséminer, si vous le décidez.";
+    if (v.verdict === "sous_seuil") return "Sous le seuil de son rang : ne plus inséminer, si vous le décidez. Une baisse de traites, des cellules ou une mammite récente ne font pas attendre.";
     if (v.verdict === "delai_depasse") return `Plus de ${p.jel_max_ia} jours de lactation : pas de nouvelle insémination` + (/ins[ée]min[ée]e/i.test(v.statut) ? " si elle revient en chaleur." : ".");
     if (v.verdict === "limite") return "Moins de 2 points au-dessus du seuil : continuer, et la revoir au prochain calcul.";
     if (v.verdict === "trop_tot") return v.position !== null && v.position < v.seuil + p.marge_limite
@@ -192,7 +213,7 @@
                        v.traites14 !== null ? DEC(v.traites14, 1) + " traites/j" : null,
                        v.cel_max14 !== null ? "cellules max " + Math.round(v.cel_max14) + " 000" : null].filter(Boolean).join(" · ");
       return `<li><strong>${esc(v.vache)}</strong> <span class="rei-meta">${esc(meta)}</span>
-        ${v.alertes.length ? ' <span class="rei-pastille">cause passagère ?</span>' : ""}
+        ${v.derniere_donnee ? ' <span class="rei-pastille">absente du robot depuis le ' + JOUR(v.derniere_donnee) + '</span>' : ""}
         <br><span class="rei-pos">Position ${PCT(v.position)}</span> <span class="rei-meta">· seuil ${PCT(v.seuil)}${recents ? " · 14 derniers jours : " + esc(recents) : ""}</span>
         <br>${esc(lecture(v, r))}</li>`;
     }).join("") + "</ul>";
@@ -223,10 +244,14 @@
       courbe complète, du début à la fin de lactation : les positions ci-dessous sont à prendre avec prudence.</p></section>`;
     if (r.inconnus.length) h += `<section class="rei-bloc rei-alerte"><h3>Statut de reproduction non reconnu</h3>
       <p>Ces vaches sont classées comme si leur statut était vide : ${r.inconnus.map(i => esc(i.vache) + " « " + esc(i.statut) + " »").join(", ")}.
-      Vérifiez leur statut dans Horizon ; une gestante mal renseignée apparaîtrait ici à tort.</p></section>`;
-    if (r.colonnes_absentes.length) h += `<section class="rei-bloc"><h3>Alertes de cause passagère incomplètes</h3>
-      <p>Colonne(s) absente(s) de l'export : ${r.colonnes_absentes.map(esc).join(", ")}. Le calcul est fait, mais la baisse
-      de traites ou les cellules ne peuvent pas être signalées. Vérifiez-les dans Horizon pour les vaches sous le seuil.</p></section>`;
+      Vérifiez leur statut dans le logiciel du robot ; une gestante mal renseignée apparaîtrait ici à tort.</p></section>`;
+    if (r.absentes.length) h += `<section class="rei-bloc rei-alerte"><h3>Absentes du robot le dernier jour</h3>
+      <p>${r.absentes.map(a => esc(a.vache) + " (dernière donnée le " + JOUR(a.derniere_donnee) + ")").join(", ")}.
+      Elles restent classées, jours de lactation ramenés au ${JOUR(r.ancrage)}. Vérifiez une panne, un tarissement ou une sortie avant de décider ;
+      au-delà de 7 jours sans donnée, une vache n'est plus présentée.</p></section>`;
+    if (r.colonnes_absentes.length) h += `<section class="rei-bloc"><h3>14 derniers jours incomplets</h3>
+      <p>Colonne(s) absente(s) de l'export : ${r.colonnes_absentes.map(esc).join(", ")}. Le classement n'en dépend pas ;
+      seul l'affichage des 14 derniers jours est incomplet.</p></section>`;
 
     const rap = k => r.rapports[k] ? `${DEC(r.rapports[k].rapport, 2)} <small>(${DEC(r.rapports[k].bas, 2)} à ${DEC(r.rapports[k].haut, 2)})</small>` : "–";
     h += `<section class="rei-bloc"><h3>Données lues</h3>
@@ -241,8 +266,8 @@
       <p>Les deux rapports disent combien une primipare et une vache de rang 2 produisent par rapport à une vache de rang 3 et plus,
       au même stade et le même jour, avec leur intervalle de confiance à 95 %. Ils montrent pourquoi chaque vache se compare à la courbe de son rang.</p></section>`;
 
-    h += bloc("Sous le seuil", "Production moyenne de la lactation en cours sous le seuil de leur rang. Vérifier d'abord une cause passagère.", sous, r, true, true);
-    h += bloc("Délai dépassé", `Plus de ${p.jel_max_ia} jours de lactation et pas encore gestantes.`, delai, r, true, true);
+    h += bloc("Sous le seuil : ne plus inséminer", "Production moyenne de la lactation en cours sous le seuil de leur rang.", sous, r, true, true);
+    h += bloc("Délai dépassé", `Plus de ${p.jel_max_ia} jours de lactation, pas déclarées gestantes : pas de nouvelle insémination.`, delai, r, true, true);
     if (limite.length) h += bloc("À la limite", "Moins de 2 points au-dessus du seuil.", limite, r, true, false);
     if (surveiller.length) h += bloc("Trop tôt, à surveiller", "Sous le seuil ou tout près, mais pas encore assez de jours pour décider.", surveiller, r, true, false);
     const repli = (titre, vaches, intro) => vaches.length
@@ -270,7 +295,7 @@
       if (r.erreur) { res.hidden = true; dire(r.erreur, true); return; }
       afficher(r);
       window.ldrEvenement && window.ldrEvenement("outil-reinsemination-calcul");
-      dire(`Calcul fait sur ${r.vaches.length} vaches présentes le ${JOUR(r.ancrage)}. Rien n'a quitté cet ordinateur.`);
+      dire(`Calcul fait sur ${r.vaches.length} vaches présentes au ${JOUR(r.ancrage)}. Rien n'a quitté cet ordinateur.`);
       res.scrollIntoView({ behavior: "smooth", block: "start" });
     } catch (e) {
       console.error(e);

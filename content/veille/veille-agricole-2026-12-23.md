@@ -123,7 +123,7 @@ L'Institut de l'Élevage situe le prix du lait standard français à 448 €/1 0
 
 - Valorisation beurre-poudre depuis la semaine du 29 novembre (moyennes européennes) : −30 × 0,092 − 120 × 0,045 = −8,2 €/1 000 L.
 - Report sur le prix payé, avec l'hypothèse d'un poids de 20 % de cet indicateur : environ −1,6 €/1 000 L si les cotations restent à ce niveau.
-- Cotisation interprofessionnelle : reconduite pour 2027 et 2028 sans changement, à 1,22 €/1 000 L pour le producteur, soit 976 € par an pour ce même élevage.
+- Cotisation interprofessionnelle : reconduite pour 2027 et 2028 sans changement, à 1,22 €/1 000 L pour le producteur, soit 976 € par an pour 800 000 L livrés.
 - Repères : dernier prix moyen conventionnel vérifié à 447,3 €/1 000 L en septembre 2026 (Agreste) ; coût de production Cniel 2025 à 482 €/1 000 L.
 
 **Points de vigilance**
